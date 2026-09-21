@@ -1,0 +1,7 @@
+type: symbolization
+scope_name: github.com/rogercoll/symbolizationprocessor
+
+status:
+  class: processor
+  stability:
+    development: [profiles]
