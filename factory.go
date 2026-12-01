@@ -24,11 +24,6 @@ func createDefaultConfig() component.Config {
 	return &Config{}
 }
 
-func createProfilesProcessor(_ context.Context, _ processor.Settings, _ component.Config, next xconsumer.Profiles) (xprocessor.Profiles, error) {
-	p, err := newSymbolizationProcessor()
-	if err != nil {
-		return nil, err
-	}
-	p.next = next
-	return p, nil
+func createProfilesProcessor(_ context.Context, set processor.Settings, _ component.Config, next xconsumer.Profiles) (xprocessor.Profiles, error) {
+	return newSymbolizationProcessor(set.Logger, next)
 }
