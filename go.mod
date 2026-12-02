@@ -3,6 +3,7 @@ module github.com/rogercoll/symbolizationprocessor
 go 1.25.0
 
 require (
+	github.com/ianlancetaylor/demangle v0.0.0-20261130012334-e0087895d102
 	github.com/libbpf/blazesym/go v0.0.0-20260701130758-8b25a5ddd494
 	github.com/stretchr/testify v1.11.1
 	go.opentelemetry.io/collector/component v1.61.0

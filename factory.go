@@ -21,9 +21,9 @@ func NewFactory() xprocessor.Factory {
 }
 
 func createDefaultConfig() component.Config {
-	return &Config{}
+	return &Config{ShortNames: true}
 }
 
-func createProfilesProcessor(_ context.Context, set processor.Settings, _ component.Config, next xconsumer.Profiles) (xprocessor.Profiles, error) {
-	return newSymbolizationProcessor(set.Logger, next)
+func createProfilesProcessor(_ context.Context, set processor.Settings, cfg component.Config, next xconsumer.Profiles) (xprocessor.Profiles, error) {
+	return newSymbolizationProcessor(set.Logger, next, cfg.(*Config).ShortNames)
 }

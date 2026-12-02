@@ -3,8 +3,10 @@ package symbolizationprocessor // import "github.com/rogercoll/symbolizationproc
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"sync"
 
+	"github.com/ianlancetaylor/demangle"
 	blazesym "github.com/libbpf/blazesym/go"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/consumer"
@@ -18,6 +20,8 @@ type symbolizationProcessor struct {
 
 	logger *zap.Logger
 	next   xconsumer.Profiles
+	// name turns blazesym's function names into the ones reported
+	name func(string) string
 
 	// The receiver exports one request at a time; this keeps it that way.
 	mu         sync.Mutex
@@ -25,15 +29,33 @@ type symbolizationProcessor struct {
 	files      files
 }
 
-func newSymbolizationProcessor(logger *zap.Logger, next xconsumer.Profiles) (*symbolizationProcessor, error) {
-	symbolizer, err := blazesym.NewSymbolizer()
+func newSymbolizationProcessor(logger *zap.Logger, next xconsumer.Profiles, shortNames bool) (*symbolizationProcessor, error) {
+	// Short names are demangled here, as blazesym keeps the lists
+	symbolizer, err := blazesym.NewSymbolizer(blazesym.SymbolizerWithDemangle(!shortNames))
 	if err != nil {
 		return nil, err
+	}
+	name := func(s string) string { return s }
+	if shortNames {
+		// A name that does not demangle, e.g. from C, stays as it is
+		short := func(s string) string {
+			return demangle.Filter(s, demangle.NoParams, demangle.NoTemplateParams,
+				demangle.NoEnclosingParams, demangle.NoClones)
+		}
+		name = func(s string) string {
+			// nvcc's host stubs are C++ functions named after the kernel's
+			// mangled name, e.g. _Z24__device_stub__Z4reluPfiPfi
+			if kernel, ok := strings.CutPrefix(short(s), "__device_stub_"); ok {
+				return "__device_stub_" + short(kernel)
+			}
+			return short(s)
+		}
 	}
 	return &symbolizationProcessor{
 		symbolizer: symbolizer,
 		logger:     logger,
 		next:       next,
+		name:       name,
 		files:      files{procRoot: "/proc", byBuildID: make(map[string]string)},
 	}, nil
 }
@@ -92,7 +114,7 @@ func (p *symbolizationProcessor) ConsumeProfiles(ctx context.Context, pd pprofil
 		}
 	}
 
-	tables := newTables(dic)
+	tables := newTables(dic, p.name)
 	byFile := make(map[string][]int32)
 	maps := make(map[int64][]string)
 	for l, pid := range pids {
@@ -126,13 +148,15 @@ func (p *symbolizationProcessor) ConsumeProfiles(ctx context.Context, pd pprofil
 // entries it already has.
 type tables struct {
 	dic       pprofile.ProfilesDictionary
+	name      func(string) string
 	strings   map[string]int32
 	functions map[[2]int32]int32
 }
 
-func newTables(dic pprofile.ProfilesDictionary) *tables {
+func newTables(dic pprofile.ProfilesDictionary, name func(string) string) *tables {
 	t := &tables{
 		dic:       dic,
+		name:      name,
 		strings:   make(map[string]int32, dic.StringTable().Len()),
 		functions: make(map[[2]int32]int32, dic.FunctionTable().Len()),
 	}
@@ -207,5 +231,5 @@ func (t *tables) addLine(lines pprofile.LineSlice, name string, at *blazesym.Cod
 		file = filepath.Join(at.Dir, at.File)
 		line.SetLine(int64(at.Line))
 	}
-	line.SetFunctionIndex(t.function(name, file))
+	line.SetFunctionIndex(t.function(t.name(name), file))
 }
